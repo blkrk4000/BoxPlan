@@ -70,7 +70,7 @@ export const CanvasCard = ({
   }, [id]);
 
   // Zeilenlimit: Eingaben, die nicht mehr in die Box passen, werden vor dem Einfügen abgelehnt.
-  // Platz ist mindestens für maxLines Zeilen, in größeren Boxen bis zur sichtbaren Höhe.
+  // Das Limit gilt in jeder Fensterbreite, auch wenn die Box höher ist.
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     const el = textareaRef.current;
@@ -84,7 +84,7 @@ export const CanvasCard = ({
       }
       if (!text) return;
       const next = el.value.slice(0, el.selectionStart) + text + el.value.slice(el.selectionEnd);
-      const limit = Math.max(maxLines * fontSize * 1.5, el.clientHeight) + 2;
+      const limit = maxLines * fontSize * 1.5 + 2;
       const needed = measureHeight(el, next);
       if (needed > limit && needed > measureHeight(el, el.value)) e.preventDefault();
     };
