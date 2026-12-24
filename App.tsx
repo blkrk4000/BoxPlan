@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { styles } from "./styles";
 import { ViewMode, ThemeMode, ThemeName, THEMES, WEEKDAYS, MONTHS } from "./types";
 import { getISOWeekAndYear, getDateFromISOWeek } from "./helpers";
@@ -12,9 +12,13 @@ import { SearchModal } from "./SearchModal";
  */
 export const App = () => {
   const [view, setView] = useState<ViewMode>("week");
-  const [themeMode, setThemeMode] = useState<ThemeMode>("light");
-  const [themeName, setThemeName] = useState<ThemeName>("classic");
-  const [fontSize, setFontSize] = useState(14);
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() =>
+    localStorage.getItem("masterplan_theme_mode") === "dark" ? "dark" : "light"
+  );
+  const [themeName, setThemeName] = useState<ThemeName>(
+    () => (localStorage.getItem("masterplan_theme_name") || "classic") as ThemeName // Prüfung in safeThemeName
+  );
+  const [fontSize, setFontSize] = useState(() => parseInt(localStorage.getItem("masterplan_fontsize") || "", 10) || 14);
   const [currentDate, setCurrentDate] = useState(new Date());
   
   // Modals
@@ -61,10 +65,35 @@ export const App = () => {
     localStorage.setItem("masterplan_theme_mode", themeMode);
     localStorage.setItem("masterplan_theme_name", safeThemeName);
   }, [themeMode, safeThemeName]);
-  // "Heute" aktuell halten: App bleibt oft tagelang offen (PWA) -> bei Fokus/Sichtbarkeit und minütlich neu berechnen
+
+  // "Heute" aktuell halten: Die App bleibt oft tagelang offen (PWA). Geprüft wird bei Fokus/Sichtbarkeit
+  // und minütlich. War der aktuelle Zeitraum zu sehen, wandert die Ansicht mit (neue Woche, neues Jahr).
   const [today, setToday] = useState(() => new Date());
+  const lastInputAt = useRef(0);
+  const modalOpen = showSettings || showSearch;
+
   useEffect(() => {
-    const refresh = () => setToday((prev) => (prev.toDateString() === new Date().toDateString() ? prev : new Date()));
+    const markInput = () => { lastInputAt.current = Date.now(); };
+    window.addEventListener("input", markInput);
+    return () => window.removeEventListener("input", markInput);
+  }, []);
+
+  useEffect(() => {
+    const refresh = () => {
+      const now = new Date();
+      if (now.toDateString() === today.toDateString()) return;
+      // Nicht mitten im Tippen oder in einem offenen Dialog umschalten
+      if (modalOpen || Date.now() - lastInputAt.current < 2 * 60000) return;
+
+      const shown = getISOWeekAndYear(currentDate);
+      const old = getISOWeekAndYear(today);
+      const showsCurrent = view === "week"
+        ? shown.week === old.week && shown.year === old.year
+        : currentDate.getFullYear() === today.getFullYear();
+      if (showsCurrent) setCurrentDate(now);
+      setToday(now);
+    };
+    refresh();
     const timer = setInterval(refresh, 60000);
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
@@ -73,8 +102,11 @@ export const App = () => {
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, []);
+  }, [today, currentDate, view, modalOpen]);
+
   const { week: currentRealWeek, year: currentRealYear } = useMemo(() => getISOWeekAndYear(today), [today]);
+  // Kalenderjahr für die Jahresansicht: weicht um Neujahr vom ISO-Jahr ab (1.1.2027 = KW 53 2026)
+  const currentCalendarYear = today.getFullYear();
   const currentRealMonth = today.getMonth();
   // Adjust JS getDay() (0=Sun, 1=Mon) to our array (0=Mon...6=Sun)
   const currentRealDayIndex = (today.getDay() + 6) % 7;
@@ -110,8 +142,8 @@ export const App = () => {
       }
     } else {
       // Year view: Check if visible year matches real year
-      if (year === currentRealYear) {
-        targetId = `mp_y_${currentRealYear}_${currentRealMonth}`;
+      if (year === currentCalendarYear) {
+        targetId = `mp_y_${currentCalendarYear}_${currentRealMonth}`;
         shouldFocus = true;
       }
     }
@@ -129,26 +161,10 @@ export const App = () => {
       }, 100);
       return () => clearTimeout(timer);
     }
-  }, [view, week, isoYear, year, currentRealWeek, currentRealYear, currentRealMonth, currentRealDayIndex]);
+    // Bewusst nur beim Wechsel von Ansicht oder Zeitraum, nicht beim Tageswechsel:
+    // sonst springt der Cursor um Mitternacht mitten im Tippen in eine andere Box.
+  }, [view, week, isoYear, year]);
 
-
-  // --- EXISTING EFFECTS ---
-
-  // Load theme and settings from local storage
-  useEffect(() => {
-    const savedMode = localStorage.getItem("masterplan_theme_mode") as ThemeMode;
-    const savedName = localStorage.getItem("masterplan_theme_name");
-    const savedFontSize = localStorage.getItem("masterplan_fontsize");
-    
-    if (savedMode) setThemeMode(savedMode);
-    if (savedName) {
-      // We don't check 'in THEMES' here, the safeThemeName memo handles validation
-      setThemeName(savedName as ThemeName);
-    }
-    if (savedFontSize) {
-      setFontSize(parseInt(savedFontSize, 10));
-    }
-  }, []);
 
   const toggleMode = () => {
     setThemeMode((prev) => (prev === "light" ? "dark" : "light"));
@@ -362,7 +378,7 @@ export const App = () => {
               const prevId = `mp_y_${year}_${prevIndex}`;
               const nextId = `mp_y_${year}_${nextIndex}`;
 
-              const isThisMonth = year === currentRealYear && index === currentRealMonth;
+              const isThisMonth = year === currentCalendarYear && index === currentRealMonth;
 
               return (
                 <CanvasCard

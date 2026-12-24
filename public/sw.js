@@ -12,7 +12,8 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((cacheNames) => {
       return Promise.all(
         cacheNames.map((cacheName) => {
-          if (cacheName !== CACHE_NAME) {
+          // Nur eigene alte Caches: alle Apps auf blkrk4000.github.io teilen sich denselben Speicher
+          if (cacheName.startsWith('boxplan-') && cacheName !== CACHE_NAME) {
             return caches.delete(cacheName);
           }
         })
